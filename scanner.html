@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Boutique Scanner</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f7f7fa; margin:0; padding:0; display:flex; justify-content:center; }
+  .container { max-width:480px; width:100%; padding:20px; }
+  h1 { font-size:20px; margin-bottom:8px; text-align:center; }
+  .btn { width:100%; padding:14px; border:none; border-radius:10px; margin:6px 0; font-size:16px; font-weight:600; cursor:pointer; }
+  .btn-scan { background:#0f172a; color:#fff; }
+  .btn-sell { background:#064e3b; color:#fff; }
+  .btn-download { background:#1e40af; color:#fff; }
+  #reader { width:100%; margin:10px 0; border-radius:10px; overflow:hidden; }
+  .item-info { background:#fff; padding:14px; border-radius:10px; margin-top:10px; text-align:center; box-shadow:0 4px 12px rgba(0,0,0,0.08); }
+  .item-info p { margin:6px 0; font-size:16px; }
+  .muted { font-size:12px; color:#6b7280; margin-top:6px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Boutique QR Scanner</h1>
+  <button id="startScan" class="btn btn-scan">Start Scan</button>
+  
+  <div id="reader" style="display:none;"></div>
+
+  <div class="item-info" id="itemInfo" style="display:none;">
+    <p>Item Type: <span id="itemType"></span></p>
+    <p>Size: <span id="itemSize"></span></p>
+    <p>Price: ₹<span id="itemPrice"></span></p>
+    <button id="sellBtn" class="btn btn-sell">Mark as Sold</button>
+    <div class="muted" id="validationMsg"></div>
+  </div>
+
+  <button id="downloadCSV" class="btn btn-download" style="display:none;">Download Sold Items CSV</button>
+</div>
+
+<script src="https://unpkg.com/html5-qrcode"></script>
+<script>
+const startScanBtn = document.getElementById('startScan');
+const readerDiv = document.getElementById('reader');
+const itemInfoDiv = document.getElementById('itemInfo');
+const itemTypeEl = document.getElementById('itemType');
+const itemSizeEl = document.getElementById('itemSize');
+const itemPriceEl = document.getElementById('itemPrice');
+const sellBtn = document.getElementById('sellBtn');
+const validationMsg = document.getElementById('validationMsg');
+const downloadCSVBtn = document.getElementById('downloadCSV');
+
+let soldItems = []; // in-browser memory
+let html5QrcodeScanner = null;
+
+function parseQRData(qrText){
+    // Fixed format: 1st char = Type, 2nd char = Size, rest = Price
+    if(qrText.length < 3) return null; // must have at least 1+1+1 digits
+    const typeInitial = qrText[0].toUpperCase();
+    const size = parseInt(qrText[1], 10);
+    const price = parseInt(qrText.slice(2), 10);
+    if(isNaN(size) || isNaN(price)) return null;
+
+    let typeName;
+    switch(typeInitial){
+        case 'K': typeName='Kurti'; break;
+        case 'S': typeName='Set'; break;
+        case 'O': typeName='Onepice'; break;
+        case 'P': typeName='Pant'; break;
+        case 'X': typeName='Other'; break;
+        default: typeName='Unknown';
+    }
+    return {code: qrText, type:typeName, size, price};
+}
+
+function displayItem(item){
+    itemTypeEl.textContent = item.type;
+    itemSizeEl.textContent = item.size;
+    itemPriceEl.textContent = item.price;
+    validationMsg.textContent = '';
+    itemInfoDiv.style.display = 'block';
+
+    if(soldItems.includes(item.code)){
+        validationMsg.textContent='⚠️ Item already sold!';
+        sellBtn.disabled=true;
+    } else {
+        sellBtn.disabled=false;
+    }
+
+    sellBtn.onclick = ()=>{
+        soldItems.push(item.code);
+        validationMsg.textContent='✅ Item marked as sold';
+        sellBtn.disabled=true;
+        downloadCSVBtn.style.display='block';
+    };
+}
+
+// Stop scanner if running
+function stopScanner(){
+    if(html5QrcodeScanner){
+        html5QrcodeScanner.stop().then(() => {
+            html5QrcodeScanner.clear();
+            html5QrcodeScanner = null;
+        }).catch(err=>{
+            console.log('Scanner stop error', err);
+        });
+    }
+}
+
+startScanBtn.addEventListener('click', ()=>{
+    // Reset UI state
+    itemInfoDiv.style.display='none';
+    itemTypeEl.textContent='';
+    itemSizeEl.textContent='';
+    itemPriceEl.textContent='';
+    validationMsg.textContent='';
+    
+    readerDiv.style.display='block';
+    startScanBtn.disabled=true;
+
+    html5QrcodeScanner = new Html5Qrcode("reader");
+    const config = { fps:10, qrbox:250 };
+
+    html5QrcodeScanner.start(
+        { facingMode: "environment" },
+        config,
+        qrCodeMessage=>{
+            const item = parseQRData(qrCodeMessage);
+            if(!item){
+                alert('Invalid QR code format.');
+                return;
+            }
+            displayItem(item);
+            stopScanner(); // Stop camera after successful scan
+            startScanBtn.disabled=false;
+        },
+        errorMessage=>{
+            // optional: console.log('scan error', errorMessage);
+        }
+    ).catch(err=>{
+        alert('Camera start error: '+err);
+        startScanBtn.disabled=false;
+    });
+});
+
+// CSV download at EoD
+downloadCSVBtn.addEventListener('click',()=>{
+    if(soldItems.length===0){
+        alert('No items sold yet.');
+        return;
+    }
+    let csvContent = 'ItemCode\n' + soldItems.join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sold_items_${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+});
+</script>
+</body>
+</html>
